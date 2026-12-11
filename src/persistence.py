@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -86,6 +87,20 @@ def _string(command):
     return {'value': subprocess.list2cmdline(command), 'kind': 1}
 
 
+def _launches_updater(entry, root):
+    command = entry['value']
+    if not isinstance(command, str):
+        return False
+    first = re.match(r'\s*(?:"([^"]+)"|([^"\s]+))(?=\s|$)', command)
+    if not first:
+        return False
+    executable = Path(first[1] or first[2])
+    try:
+        return executable.is_absolute() and executable.resolve() == (root / 'Update.exe').resolve()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def enable(state, root):
     root = Path(root).resolve()
     if root.name not in ('Discord', 'DiscordCanary', 'DiscordPTB'):
@@ -108,7 +123,7 @@ def enable(state, root):
     prior = entry.get('startup')
     startup_update = False
     if existing and ((prior and existing == prior['installed']) or
-                     (not prior and str(root / 'Update.exe').casefold() in existing['value'].casefold())):
+                     (not prior and _launches_updater(existing, root))):
         command = _string(runner + ['--managed-root', str(root)])
         entry['startup'] = {'previous': prior['previous'] if prior else existing, 'installed': command}
         startup_update = True

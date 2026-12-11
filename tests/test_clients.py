@@ -54,9 +54,9 @@ class ClientDiscoveryTests(unittest.TestCase):
 
         found = self.list_clients()
         self.assertEqual(found['Discord']['kind'], 'electron')
-        self.assertEqual(Path(found['Discord']['executable']), classic / 'Discord.exe')
+        self.assertTrue(Path(found['Discord']['executable']).samefile(classic / 'Discord.exe'))
         self.assertEqual(found['DiscordPTB']['kind'], 'phoenix')
-        self.assertEqual(Path(found['DiscordPTB']['executable']), native / 'DiscordPTB.exe')
+        self.assertTrue(Path(found['DiscordPTB']['executable']).samefile(native / 'DiscordPTB.exe'))
 
         settings.write_text('distribution = "app"\n', encoding='utf-8')
         self.assertEqual(self.list_clients()['DiscordPTB']['kind'], 'electron')
@@ -65,7 +65,7 @@ class ClientDiscoveryTests(unittest.TestCase):
         exe = make_install(self.base / 'DiscordCanary', 'phoenix-2.0.7', 'DiscordCanary.exe')
         found = self.list_clients()['DiscordCanary']
         self.assertEqual(found['kind'], 'phoenix')
-        self.assertEqual(Path(found['executable']), exe / 'DiscordCanary.exe')
+        self.assertTrue(Path(found['executable']).samefile(exe / 'DiscordCanary.exe'))
 
 
 if __name__ == '__main__':

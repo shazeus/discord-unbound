@@ -63,6 +63,26 @@ class PersistenceTests(unittest.TestCase):
         self.assertNotIn('Discord', self.registry)
         self.assertIn('DiscordUnbound', self.registry)
 
+    def test_equivalent_updater_path_is_registered_and_restored(self):
+        self.root.mkdir()
+        updater = self.root / 'Update.exe'
+        updater.touch()
+        alias = self.root / '..' / self.root.name / updater.name
+        original = {'value': f'"{alias}" --processStart Discord.exe', 'kind': 1}
+        self.registry['Discord'] = original
+
+        persistence.enable(self.state, self.root)
+        self.assertIn('--managed-root', self.registry['Discord']['value'])
+        persistence.disable(self.state, self.root)
+        self.assertEqual(self.registry['Discord'], original)
+
+    def test_startup_command_that_only_mentions_updater_is_preserved(self):
+        updater = self.root / 'Update.exe'
+        original = {'value': f'"{self.base / "other.exe"}" --log "{updater}"', 'kind': 1}
+        self.registry['Discord'] = original
+        persistence.enable(self.state, self.root)
+        self.assertEqual(self.registry['Discord'], original)
+
     def test_external_startup_change_survives_enable_and_disable(self):
         self.registry['Discord'] = {'value': str(self.root / 'Update.exe'), 'kind': 1}
         persistence.enable(self.state, self.root)
@@ -94,7 +114,7 @@ class PersistenceTests(unittest.TestCase):
             app.launch(old)
         self.assertFalse(patcher.inspect(old)['patched'])
         self.assertTrue(patcher.inspect(new)['patched'])
-        self.assertEqual(spawn.call_args.args[0], [str(new.parent.parent / 'Discord.exe')])
+        self.assertEqual(spawn.call_args.args[0], [str((new.parent.parent / 'Discord.exe').resolve())])
 
     def test_resume_observer_waits_for_stable_file_then_patches_only_enrolled_root(self):
         archive = fixture(self.root, '1.0.20')
