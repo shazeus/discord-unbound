@@ -132,5 +132,19 @@ class PersistenceTests(unittest.TestCase):
         self.assertIn(str(archive), seen)
         self.assertEqual(archive.read_bytes(), before)
 
+    def test_channel_restore_after_switching_to_phoenix_restores_all_older_archives(self):
+        old = fixture(self.root, '1.0.9')
+        new = fixture(self.root, '1.0.12')
+        original = {archive: archive.read_bytes() for archive in (old, new)}
+        for archive in original:
+            patcher.patch(archive, 'exports.ready=Promise.resolve();')
+        (self.root / 'launcher_settings.toml').write_text('distribution = "phoenix"', encoding='utf-8')
+        persistence.enable(self.state, self.root)
+        with patch.object(app, 'STATE', self.state), patch.object(app, 'discord_processes', return_value=[]):
+            self.assertEqual(app.restore_channel(self.root), 2)
+        for archive, before in original.items():
+            self.assertEqual(archive.read_bytes(), before)
+        self.assertNotIn(persistence.key(self.root), persistence.read(self.state)['roots'])
+
 
 if __name__ == '__main__': unittest.main()

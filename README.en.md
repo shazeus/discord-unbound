@@ -28,9 +28,7 @@ Discord Unbound began with the belief that people in Türkiye should be able to 
 
 ## What it does
 
-Discord Unbound is an open-source Windows launcher and reversible patching utility for the **official installed Discord desktop client**. It adds an in-process transport adapter intended to work around TLS traffic filtering observed on the tested connection.
-
-Discord provides the interface, accounts, servers and messaging features. This repository does not distribute Discord's proprietary source, installers or native modules. It adds a small startup wrapper to the user's own official installation.
+Discord Unbound is a Windows launcher for the installed official Discord client. It applies a reversible startup patch to Electron builds. For Phoenix builds, it starts Discord with an application-specific HTTPS proxy.
 
 ### Features
 
@@ -44,18 +42,17 @@ Discord provides the interface, accounts, servers and messaging features. This r
 
 ## Download and run
 
-**[Download the latest release](https://github.com/shazeus/discord-unbound/releases/latest)**
+**[Releases](https://github.com/shazeus/discord-unbound/releases)**
 
-1. Download `DiscordUnbound-windows-x64.zip` from the release page and extract it.
+1. Download `DiscordUnbound.exe` from version 0.4.0 or later for Windows x64.
 2. **Fully quit Discord** using its system-tray icon.
-3. Open `DiscordUnbound.exe`.
-4. Select your installation and click **Yamala ve aç** — “Patch and launch.”
+3. Open `DiscordUnbound.exe`, select your channel and click **Bağlan ve aç** (Connect and launch).
 
-The packaged executable needs no separate Python or Node.js. **Yamala ve aç** stores a verified launcher copy in `%LOCALAPPDATA%\DiscordUnbound\launcher` and adds the current-user `DiscordUnbound` startup entry. The observer resumes at Windows sign-in even if the extracted ZIP folder moves or is removed. No administrator access, service or scheduled task is needed.
+The single EXE includes the components for Electron and Phoenix. The launcher reads each channel's selected distribution and starts the newest ready version. Phoenix receives an application-specific proxy. Other public HTTPS connections pass through encrypted.
 
-If Discord was already configured to start with Windows, its command is backed up and routed through preparation of the newest version. Otherwise Discord autostart is not enabled; only the observer resumes. For manual launches use **Discord Unbound → Yamala ve aç**: a normal Discord shortcut can bypass preparation. **Yalnızca yamala** does not enroll startup.
+**Bağlan ve aç** stores a verified launcher copy in `%LOCALAPPDATA%\DiscordUnbound\launcher`. If Discord was configured to start with Windows, the existing command is redirected through the launcher. For manual launches use **Discord Unbound → Bağlan ve aç**.
 
-**Başlangıç kaydını ve kalıcı izlemeyi kapat** disables startup/observation without changing the archive. Later third-party startup changes are preserved. Fully quit Discord and choose **Orijinale dön** to restore the original archive and unregister that channel.
+**Başlangıç kaydını kapat** removes the selected channel's startup registration. Fully quit Discord and choose **Orijinale dön** to restore the channel's verified Electron backups and remove its startup registration.
 
 ## Discord in your normal browser
 
@@ -77,8 +74,8 @@ Discord Unbound is portable; it does not register an installation in Control Pan
 
 1. **Fully quit Discord** using its system-tray icon.
 2. Open Discord Unbound, select the installation you patched and click **Orijinale dön** — “Restore original.” Repeat for each installation if you patched more than one. Skip this step if you only used web mode.
-3. Click **Başlangıç kaydını ve kalıcı izlemeyi kapat** to remove any remaining desktop enrollment, even if the patch archive has disappeared. Then click **Web erişimini kapat** — “Disable web access” — and confirm that it is disabled. This stops the web helper and restores the previous Windows proxy/PAC settings.
-4. Close the Discord Unbound window, then delete the application folder extracted from the ZIP and any shortcuts you created.
+3. Click **Başlangıç kaydını kapat** to remove any remaining desktop enrollment, even if the patch archive has disappeared. Then click **Web erişimini kapat** — “Disable web access” — and confirm that it is disabled. This stops the web helper and restores the previous Windows proxy/PAC settings.
+4. Close Discord Unbound and delete the downloaded EXE and any shortcuts you created.
 5. After the observer stops and the previous proxy settings are restored, press `Win + R`, open `%LOCALAPPDATA%\DiscordUnbound` and remove remaining files, including durable launcher copies.
 
 **Restore before deleting:** if restoring the original or disabling web access fails, resolve the error before deleting the application, backups or state files. In particular, `web-state.json` contains the previous proxy settings and must be retained until those settings have been restored. These steps do not delete your Discord account or uninstall the official Discord application.
@@ -215,6 +212,8 @@ Custom installation path and machine-readable output:
 
 ```powershell
 .\DiscordUnbound.exe --list --report installations.json
+.\DiscordUnbound.exe --list-clients --report clients.json
+.\DiscordUnbound.exe --channel DiscordPTB --launch
 .\DiscordUnbound.exe --asar 'D:\Discord\app-1.0.9264\resources\app.asar' --patch --report patch-result.json
 .\DiscordUnbound.exe --version --report version.json
 .\DiscordUnbound.exe --web-start --report web-status.json
@@ -229,7 +228,7 @@ python -m pip install -r requirements-build.txt
 python scripts/build.py
 ```
 
-The build writes the executable, distribution ZIP and SHA-256 checksums to `dist/`. Tests use synthetic archives and local connections without modifying installed Discord.
+The build writes `dist/DiscordUnbound.exe` and prints its SHA-256 checksum. Tests use synthetic archives and local connections.
 
 ## Author and license
 

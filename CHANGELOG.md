@@ -1,5 +1,11 @@
 # Sürüm geçmişi
 
+## 0.4.0 — 11 Aralık 2026
+
+- Tek Windows x64 EXE ile Electron ve Phoenix desteği.
+- Discord kanalının seçili dağıtımı ve kullanıma hazır sürümü otomatik algılanır.
+- Phoenix oturumu, uygulamaya özel yerel HTTPS proxy ile açılır.
+
 ## 0.3.0 — 26 Ekim 2026
 
 - Kullanıcı oturumunda geri başlayan kalıcı gözlemci ve doğrulanmış başlatıcı kopyası.

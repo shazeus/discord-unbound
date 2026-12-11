@@ -169,6 +169,12 @@ def _paths(path):
     return path, *current
 
 
+def has_saved_patch(asar_path):
+    """Report backups belonging to either supported Unbound patch format."""
+    _, backup, state_path = _paths(asar_path)
+    return backup.exists() or state_path.exists()
+
+
 @contextlib.contextmanager
 def _lock(path):
     lock = path.with_name(path.name + ".discordbridge.lock")

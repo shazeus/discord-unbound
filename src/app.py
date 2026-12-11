@@ -1,4 +1,4 @@
-"""DiscordUnbound experimental Windows launcher. No third party runtime dependencies."""
+"""Discord Unbound for Windows. No third-party runtime dependencies."""
 from __future__ import annotations
 import argparse
 import ctypes
@@ -12,8 +12,11 @@ import sys
 import threading
 import time
 
+import clients
+
 HERE = Path(getattr(sys, '_MEIPASS', Path(__file__).parent))
 STATE = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'DiscordUnbound'
+VERSION = '0.4.0'
 STATE.mkdir(parents=True, exist_ok=True)
 
 
@@ -77,8 +80,11 @@ def hook_source():
 
 
 def disabled_marker(asar):
-    installation_root = Path(asar).resolve().parent.parent.parent
-    key = hashlib.sha256(str(installation_root).casefold().encode('utf-8')).hexdigest()
+    return channel_disabled_marker(Path(asar).resolve().parent.parent.parent)
+
+
+def channel_disabled_marker(root):
+    key = hashlib.sha256(str(root.resolve()).casefold().encode('utf-8')).hexdigest()
     return STATE / ('disabled-' + key + '.json')
 
 
@@ -107,19 +113,23 @@ def restore_from(asar):
 
 
 def disable_startup(asar):
+    return disable_channel(Path(asar).resolve().parent.parent.parent)
+
+
+def disable_channel(root):
     import persistence
-    disabled_marker(asar).write_text('{"disabled":true}', encoding='utf-8')
-    persistence.disable(STATE, Path(asar).resolve().parent.parent.parent)
+    channel_disabled_marker(root).write_text('{"disabled":true}', encoding='utf-8')
+    persistence.disable(STATE, root)
     return {'status': 'startup_disabled'}
 
 
 def prepare_latest(root):
     """Resolve again at launch; Update.exe may otherwise select a different ASAR."""
     import patcher
-    candidates = patcher.discover(Path(root))
-    if not candidates:
+    client = clients.electron_client(Path(root).resolve())
+    if not client:
         raise RuntimeError('Discord kurulumu bulunamadi.')
-    asar = Path(candidates[0]['asar_path'])
+    asar = client.asar
     for attempt in range(10):
         try:
             apply_to(asar, explicit=False)
@@ -142,6 +152,8 @@ def watcher_step(seen, pending, root_keys=None):
                 disabled_marker(asar).exists()):
             continue
         try:
+            if clients.distribution(root) == 'phoenix':
+                continue
             sig = (asar.stat().st_size, asar.stat().st_mtime_ns)
             identity = str(asar)
             if seen.get(identity) == sig:
@@ -188,30 +200,123 @@ def run_watcher():
         k.CloseHandle.argtypes = [wintypes.HANDLE]; k.CloseHandle(handle)
 
 
+def channel_running(root):
+    root = root.resolve()
+    for proc in discord_processes():
+        if proc['path'] is None or root in Path(proc['path']).resolve().parents:
+            return True
+    return False
+
+
+def assert_channel_closed(root):
+    if channel_running(root):
+        raise RuntimeError("Discord açık. Tepsi simgesinden tamamen kapatıp yeniden deneyin.")
+
+
+def restore_channel(root):
+    import patcher
+
+    assert_channel_closed(root)
+    disable_channel(root)
+    restored = 0
+    errors = []
+    for item in patcher.discover(root):
+        asar = Path(item['asar_path'])
+        try:
+            if patcher.has_saved_patch(asar):
+                assert_closed(asar)
+                patcher.restore(asar)
+                restored += 1
+        except (OSError, patcher.PatchError, ValueError) as exc:
+            errors.append(f"{item['version']}: {exc}")
+    if errors:
+        raise RuntimeError(f'{restored} arşiv geri yüklendi. ' + ' | '.join(errors))
+    return restored
+
+
+def managed_runner(root):
+    import persistence
+    entry = persistence.read(STATE)['roots'].get(persistence.key(root))
+    if not entry or channel_disabled_marker(root).exists():
+        raise RuntimeError('Bu kurulum için kalıcı başlatma etkin değil.')
+    return entry['runner']
+
+
 def launch(asar, register=True):
     import persistence
-    app_dir = Path(asar).parent.parent
-    root = app_dir.parent
-    for proc in discord_processes():
-        if proc['path'] is None or root.resolve() in Path(proc['path']).resolve().parents:
-            raise RuntimeError('Discord zaten acik. Yamayi kullanmak icin tamamen kapatip tekrar acin.')
+    root = Path(asar).resolve().parent.parent.parent
+    assert_channel_closed(root)
+    if not register:
+        persistent_runner = managed_runner(root)
+    selected = prepare_latest(root)
     if register:
         persistent_runner = persistence.enable(STATE, root)
-    else:
-        entry = persistence.read(STATE)['roots'].get(persistence.key(root))
-        if not entry or disabled_marker(asar).exists():
-            raise RuntimeError('Bu kurulum icin kalici baslatma etkin degil.')
-        persistent_runner = entry['runner']
+        channel_disabled_marker(root).unlink(missing_ok=True)
     # Patch the numerically newest complete version before starting that exact EXE.
     # Its native in-app update checks still run; no stale Update.exe selection.
-    selected = prepare_latest(root)
     app_dir = selected.parent.parent
-    name = {'Discord': 'Discord.exe', 'DiscordCanary': 'DiscordCanary.exe', 'DiscordPTB': 'DiscordPTB.exe'}[root.name]
-    exe = app_dir / name
+    exe = app_dir / clients.EXECUTABLES[root.name]
     if not exe.is_file():
         raise RuntimeError('Discord calistirilabilir dosyasi bulunamadi.')
     persistence.spawn(persistent_runner + ['--watch'])
     subprocess.Popen([str(exe)], cwd=str(app_dir), close_fds=True)
+
+
+def launch_client(root, register=True):
+    import persistence
+    import phoenix
+
+    client = clients.selected_client(root)
+    if client is None:
+        raise RuntimeError('Bu kanalda açılmaya hazır bir Discord kurulumu bulunamadı.')
+    if client.asar:
+        launch(client.asar, register)
+        return {'status': 'started', 'kind': 'electron'}
+    assert_channel_closed(client.root)
+    command = persistence.durable_runner(STATE) if register else managed_runner(client.root)
+    status = phoenix.start(client.root, command)
+    if register:
+        try:
+            persistence.enable(STATE, client.root)
+            channel_disabled_marker(client.root).unlink(missing_ok=True)
+        except (OSError, RuntimeError, ValueError) as exc:
+            status['startup_warning'] = str(exc)
+    return status
+
+
+def wait_for_phoenix_restart(root):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        for process in discord_processes():
+            if process['path']:
+                folder = Path(process['path']).resolve().parent
+                if folder.parent == root and clients.PHOENIX_VERSION.fullmatch(folder.name):
+                    deadline = time.monotonic() + 5
+                    break
+        time.sleep(.5)
+
+
+def phoenix_worker(root, report):
+    import phoenix
+    from proxy_settings import atomic_json
+
+    try:
+        with phoenix.channel_lock(root):
+            client = clients.selected_client(root)
+            if client is None or client.asar:
+                raise RuntimeError('Phoenix dağıtımı seçili veya kurulu değil.')
+            assert_channel_closed(client.root)
+            if not report.parent.is_dir():
+                return
+            phoenix.run(
+                client.executable,
+                lambda port: atomic_json(report, {'status': 'started', 'kind': 'phoenix', 'port': port}),
+                lambda: wait_for_phoenix_restart(client.root),
+            )
+    except Exception as exc:
+        if report.parent.is_dir() and not report.exists():
+            atomic_json(report, {'error': str(exc)})
+        raise
 
 
 def runner():
@@ -221,50 +326,79 @@ def runner():
 def gui():
     import tkinter as tk
     from tkinter import ttk
-    import patcher
-    root = tk.Tk(); root.title('Discord Unbound | Deneysel 0.3.0'); root.geometry('740x680'); root.minsize(680, 640)
+    root = tk.Tk(); root.title(f'Discord Unbound | {VERSION}'); root.geometry('740x680'); root.minsize(680, 640)
     assets = HERE / 'assets' if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[1] / 'assets'
     root._brand_icon = tk.PhotoImage(file=str(assets / 'discord-unbound-icon.png'))
     root.iconphoto(True, root._brand_icon)
     frame = ttk.Frame(root, padding=24); frame.pack(fill='both', expand=True)
     ttk.Label(frame, text='Discord Unbound', font=('Segoe UI', 23, 'bold')).pack(anchor='w')
-    ttk.Label(frame, text='Orijinal Discord için yerel bağlantı yaması · Shazeus', font=('Segoe UI', 11)).pack(anchor='w', pady=(0, 15))
-    ttk.Label(frame, text='Deneysel: Uyumluluk internet saglayicisina ve Discord surumune gore degisebilir.', wraplength=650).pack(anchor='w')
-    ttk.Label(frame, text='Yamala ve aç: kullanıcı başlangıcına gözlemci ekler; ZIP klasörü silinse de sürer. Orijinale dön bu kaydı kaldırır.', wraplength=650).pack(anchor='w', pady=(6, 0))
+    ttk.Label(frame, text='Discord için yerel bağlantı · Shazeus', font=('Segoe UI', 11)).pack(anchor='w', pady=(0, 15))
+    ttk.Label(frame, text='Discord’u tepsiden tamamen kapat. Kurulumu seçip Bağlan ve aç düğmesine bas.', wraplength=650).pack(anchor='w')
+    ttk.Label(frame, text='Başlatıcı, seçili Discord sürümüne uygun bağlantıyı açar ve kullanıcı başlangıç kaydını yönetir.', wraplength=650).pack(anchor='w', pady=(6, 0))
     choices = ttk.Combobox(frame, state='readonly'); choices.pack(fill='x', pady=16)
     log = tk.Text(frame, height=10, wrap='word', font=('Segoe UI', 10)); log.pack(fill='both', expand=True)
     controls = ttk.Frame(frame); controls.pack(fill='x', pady=(16, 0))
-    paths = []
+    installations = []
     def say(message):
         def write(): log.insert('end', str(message) + '\n'); log.see('end')
         root.after(0, write)
     def refresh():
-        nonlocal paths
-        paths = find_asars(); choices['values'] = [f'{p.parent.parent.parent.name} / {p.parent.parent.name}' for p in paths]
-        if paths: choices.current(0); say('Kurulum bulundu. Yama icin Discord tamamen kapali olmali.')
-        else: say('Standart kullanici kurulumunda Discord bulunamadi. CLI --asar ile ozel yol belirtilebilir.')
+        nonlocal installations
+        installations = clients.discover()
+        choices['values'] = [f'{client.root.name} · {client.kind.title()} {client.version}' for client in installations]
+        if installations:
+            try:
+                running_roots = {Path(process['path']).resolve().parent.parent for process in discord_processes()
+                                 if process['path']}
+            except OSError:
+                running_roots = set()
+            preferred = next((index for index, client in enumerate(installations) if client.root in running_roots), 0)
+            choices.current(preferred)
+        else:
+            choices.set('')
+            say('Açılmaya hazır bir Discord kurulumu bulunamadı.')
+        update_controls()
+    def update_controls(_event=None):
+        index = choices.current()
+        client = installations[index] if index >= 0 else None
+        for kind, button in buttons.items():
+            enabled = client is not None and (kind != 'patch' or client.asar is not None)
+            button.config(state='normal' if enabled else 'disabled')
     def action(kind):
         if choices.current() < 0: return
-        asar = paths[choices.current()]
-        for b in buttons: b.config(state='disabled')
+        client = installations[choices.current()]
+        choices.config(state='disabled')
+        for b in buttons.values(): b.config(state='disabled')
         def task():
             try:
                 if kind == 'disable':
-                    disable_startup(asar); say('Başlangıç kaydı kaldırıldı. Kalıcı gözlemci duracak; mevcut yama değiştirilmedi.')
+                    disable_channel(client.root)
+                    say('Başlangıç kaydı kaldırıldı.')
                 elif kind == 'restore':
-                    restore_from(asar); say('Orijinal dosya geri yuklendi.')
+                    restored = restore_channel(client.root)
+                    say(f'Başlangıç kaydı kaldırıldı. Geri yüklenen Electron arşivi: {restored}.')
+                elif kind == 'patch':
+                    apply_to(client.asar)
+                    say('Electron yaması hazır.')
                 else:
-                    result = apply_to(asar); say('Yama hazir: ' + result.get('status', 'ok'))
-                    if kind == 'launch': launch(asar); say('En yeni Discord sürümü yamalanıp açıldı. Gözlemci Windows oturum açılışında yeniden başlayacak.')
+                    result = launch_client(client.root)
+                    say(f"Discord {result['kind'].title()} bağlantısıyla açıldı.")
+                    if result.get('startup_warning'):
+                        say('Başlangıç kaydı: ' + result['startup_warning'])
             except Exception as exc: say(f'Islem tamamlanmadi: {exc}')
             finally:
-                root.after(0, lambda: [b.config(state='normal') for b in buttons])
+                def done():
+                    choices.config(state='readonly')
+                    update_controls()
+                root.after(0, done)
         threading.Thread(target=task, daemon=True).start()
-    buttons = []
-    for label, kind in [('Yamala ve aç', 'launch'), ('Yalnızca yamala', 'patch'), ('Orijinale dön', 'restore')]:
-        b = ttk.Button(controls, text=label, command=lambda k=kind: action(k)); b.pack(side='left', padx=(0, 10)); buttons.append(b)
-    b = ttk.Button(frame, text='Başlangıç kaydını ve kalıcı izlemeyi kapat', command=lambda: action('disable'))
-    b.pack(anchor='w', pady=(10, 0)); buttons.append(b)
+    buttons = {}
+    for label, kind in [('Bağlan ve aç', 'launch'), ('Yalnızca yamala', 'patch'), ('Orijinale dön', 'restore'),
+                        ('Başlangıç kaydını kapat', 'disable')]:
+        b = ttk.Button(controls, text=label, command=lambda k=kind: action(k))
+        b.pack(side='left', padx=(0, 8))
+        buttons[kind] = b
+    choices.bind('<<ComboboxSelected>>', update_controls)
     ttk.Separator(frame).pack(fill='x', pady=(18, 10))
     ttk.Label(frame, text='Normal tarayıcıda Discord', font=('Segoe UI', 12, 'bold')).pack(anchor='w')
     ttk.Label(frame, text='Yalnızca Discord adresleri yerel yardımcıdan geçer. Kapatınca önceki Windows PAC ayarı geri yüklenir.', wraplength=670).pack(anchor='w', pady=(4, 8))
@@ -309,11 +443,13 @@ def gui():
 
 
 def main():
-    parser = argparse.ArgumentParser(description='DiscordUnbound experimental Windows patcher')
+    parser = argparse.ArgumentParser(description='Discord Unbound connection launcher for Windows')
     parser.add_argument('--watch', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--resume', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--managed-root', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--phoenix-worker', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--list', action='store_true')
+    parser.add_argument('--list-clients', action='store_true', help='List the selected Discord distribution in each channel')
     parser.add_argument('--version', action='store_true')
     parser.add_argument('--asar', type=Path)
     parser.add_argument('--patch', action='store_true')
@@ -321,6 +457,7 @@ def main():
     parser.add_argument('--disable-startup', action='store_true')
     parser.add_argument('--enable-startup', action='store_true')
     parser.add_argument('--launch', action='store_true')
+    parser.add_argument('--channel', choices=clients.EXECUTABLES, help='Use the selected client for this Discord channel')
     parser.add_argument('--inspect', action='store_true')
     parser.add_argument('--web-start', action='store_true', help='Enable Discord-only Windows browser PAC')
     parser.add_argument('--web-stop', action='store_true', help='Disable web helper and restore previous PAC')
@@ -334,19 +471,17 @@ def main():
         if args.report: args.report.write_text(data, encoding='utf-8')
         elif sys.stdout is not None: print(data)
     if args.watch or args.resume: return run_watcher()
+    if args.phoenix_worker:
+        if args.report is None: parser.error('--phoenix-worker requires --report')
+        return phoenix_worker(args.phoenix_worker, args.report)
     if args.managed_root:
         root = args.managed_root.resolve()
         import persistence
         if persistence.key(root) not in persistence.read(STATE)['roots']:
             raise RuntimeError('Kurulum kayitli degil.')
         # A duplicate Windows startup invocation must not touch an active client.
-        for proc in discord_processes():
-            if proc['path'] is None or root in Path(proc['path']).resolve().parents:
-                return
-        import patcher
-        candidates = patcher.discover(root)
-        if not candidates: raise RuntimeError('Discord kurulumu bulunamadi.')
-        launch(Path(candidates[0]['asar_path']), register=False)
+        if not channel_running(root):
+            launch_client(root, register=False)
         return
     if args.web_worker or args.web_guard is not None or args.web_start or args.web_stop or args.web_status:
         import web_access
@@ -357,9 +492,18 @@ def main():
         else: emit(web_access.status())
         return
     if args.version:
-        emit({'version': '0.3.0', 'hook_sha256': hashlib.sha256(hook_source().encode('utf-8')).hexdigest()}); return
+        emit({'version': VERSION, 'hook_sha256': hashlib.sha256(hook_source().encode('utf-8')).hexdigest()}); return
     if args.list:
         emit([str(p) for p in find_asars()]); return
+    if args.list_clients:
+        emit([{'channel': client.root.name, 'kind': client.kind, 'version': client.version,
+               'executable': client.executable} for client in clients.discover()])
+        return
+    if args.channel:
+        if not args.launch or args.asar:
+            parser.error('--channel requires --launch and cannot be used with --asar')
+        emit(launch_client(Path(os.environ['LOCALAPPDATA']) / args.channel))
+        return
     if args.asar:
         import patcher
         if args.enable_startup:

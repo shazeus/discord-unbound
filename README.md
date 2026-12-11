@@ -21,14 +21,12 @@ Discord Unbound, Türkiye'deki insanların da herkes gibi özgürce iletişim ku
 
 ## Ne işe yarar?
 
-Discord Unbound, Windows'ta kurulu **orijinal Discord masaüstü istemcisine** geri alınabilir bir bağlantı uyarlaması ekleyen açık kaynaklı bir başlatıcı ve yama aracıdır. İncelenen bağlantıda Discord'un TLS trafiğine uygulanan filtrelemeyi, Discord sürecinin içinde çalışan yerel bir aktarım katmanıyla aşmayı hedefler.
-
-Discord'un arayüzünü yeniden yazmaz; hesap, sunucu ve mesajlaşma özelliklerini orijinal istemci sağlar. Bu depo Discord'un kapalı kaynak kodunu, kurulum dosyalarını veya yerel modüllerini dağıtmaz. Kullanıcının kendi resmi kurulumuna küçük bir başlangıç sarmalayıcısı ekler.
+Discord Unbound, Windows'ta kurulu resmi Discord istemcisini yerel bağlantıyla açan bir başlatıcıdır. Electron istemcisine geri alınabilir bir başlangıç yaması uygular. Phoenix istemcisini uygulamaya özel HTTPS proxy ile açar.
 
 ### Temel özellikler
 
 - **Discord'a özel bağlantı yolu:** Discord alan adları Electron oturumunda yerel modüle yönlendirilir; diğer alan adları doğrudan bağlantıda kalır.
-- **Uzak VPN sunucusu gerektirmez:** bilgisayarın genel trafiğini bir tünele almaz. Masaüstü bağlantı yaması DNS/proxy/rota ayarlarını değiştirmez; **Yamala ve aç** kullanıcıya ait başlangıç kaydını yönetir; isteğe bağlı web modu yalnızca mevcut kullanıcının otomatik proxy/PAC ayarını geçici olarak düzenler ve geri yükler.
+- **Uzak VPN sunucusu gerektirmez:** bilgisayarın genel trafiğini bir tünele almaz. Masaüstü bağlantı yaması DNS/proxy/rota ayarlarını değiştirmez; **Bağlan ve aç** kullanıcıya ait başlangıç kaydını yönetir; isteğe bağlı web modu yalnızca mevcut kullanıcının otomatik proxy/PAC ayarını geçici olarak düzenler ve geri yükler.
 - **TLS kayıt bölümleme:** ilk `ClientHello` mesajının baytlarını koruyarak TLS kayıtlarını küçük parçalara böler. Mesajlaşma bağlantısında TLS çözülmez ve sertifika doğrulaması kapatılmaz.
 - **Yerel güncelleyici uyarlaması:** resmi manifest ve paket isteklerini aynı bağlantı katmanından geçirir; paket içeriğini ve manifestteki SHA-256 alanlarını korur.
 - **Ses bağlantısı desteği:** `discord.media` üzerindeki ses kontrol bağlantısının verdiği TLS portunu korur; 2053 portu ayrıca test edilmiştir. UDP ses paketleri doğrudan gider.
@@ -37,18 +35,17 @@ Discord'un arayüzünü yeniden yazmaz; hesap, sunucu ve mesajlaşma özellikler
 
 ## İndir ve çalıştır
 
-**[En güncel sürümü indir](https://github.com/shazeus/discord-unbound/releases/latest)**
+**[Sürümler](https://github.com/shazeus/discord-unbound/releases)**
 
-1. Sürüm sayfasındaki `DiscordUnbound-windows-x64.zip` paketini indirip bir klasöre çıkar.
+1. Windows x64 için 0.4.0 veya sonraki sürümün `DiscordUnbound.exe` dosyasını indir.
 2. Discord'u sistem tepsisindeki simgesinden **tamamen kapat**.
-3. `DiscordUnbound.exe` dosyasını aç.
-4. Listeden kurulumunu seç ve **Yamala ve aç** düğmesine bas.
+3. `DiscordUnbound.exe` dosyasını aç, kanalını seç ve **Bağlan ve aç** düğmesine bas.
 
-Hazır pakette Python veya Node.js kurulu olması gerekmez. **Yamala ve aç**, başlatıcının doğrulanmış kopyasını `%LOCALAPPDATA%\DiscordUnbound\launcher` altında saklar ve kullanıcıya ait `DiscordUnbound` başlangıç kaydını ekler. ZIP klasörü taşınsa veya silinse de gözlemci sonraki Windows oturumunda başlar. Yönetici izni, servis veya zamanlanmış görev gerekmez.
+Tek EXE, Electron ve Phoenix için gereken bileşenleri içerir. Başlatıcı her kanalda Discord'un seçili dağıtımını okur ve kullanıma hazır en yeni sürümü açar. Phoenix'in proxy ayarı yalnızca o sürece uygulanır. Discord dışındaki genel HTTPS bağlantıları şifreli olarak aktarılır.
 
-Discord zaten Windows başlangıcında açılacak şekilde kayıtlıysa o kayıt yedeklenip önce en yeni sürümü hazırlayan başlatma yoluna yönlendirilir. Otomatik Discord açılışı kapalıysa bu tercih açılmaz; yalnızca gözlemci başlar. El ile açarken **Discord Unbound → Yamala ve aç** kullan: sıradan Discord kısayolu hazırlığı atlayabilir. **Yalnızca yamala** kalıcı başlangıç kaydı oluşturmaz.
+**Bağlan ve aç**, doğrulanmış başlatıcı kopyasını `%LOCALAPPDATA%\DiscordUnbound\launcher` altında saklar. Discord zaten Windows ile açılıyorsa mevcut başlangıç komutu başlatıcıya yönlendirilir. El ile açmak için **Discord Unbound → Bağlan ve aç** yolunu kullan.
 
-**Başlangıç kaydını ve kalıcı izlemeyi kapat** düğmesi mevcut yamayı değiştirmeden kaydı kaldırır ve gözlemciyi durdurur. Başka uygulamaların sonradan değiştirdiği başlangıç değerlerinin üzerine yazılmaz. Discord'u tamamen kapatıp **Orijinale dön** seçeneğini kullanmak hem arşivi geri yükler hem o kanalın kalıcı kaydını kaldırır.
+**Başlangıç kaydını kapat** kayıtlı kanalı başlangıçtan kaldırır. Discord'u tamamen kapatıp **Orijinale dön** seçeneğini kullanarak kanalın doğrulanabilen Electron yedeklerini geri yükleyebilir ve başlangıç kaydını kaldırabilirsin.
 
 ## Normal tarayıcıda Discord sitesi
 
@@ -70,8 +67,8 @@ Discord Unbound taşınabilir bir uygulamadır; Denetim Masası veya **Ayarlar �
 
 1. Discord'u sistem tepsisindeki simgesinden **tamamen kapat**.
 2. Discord Unbound'u aç, yamaladığın kurulumu seç ve **Orijinale dön** düğmesine bas. Birden fazla kurulumu yamaladıysan her biri için tekrarla. Yalnızca web modunu kullandıysan bu adımı atlayabilirsin.
-3. **Başlangıç kaydını ve kalıcı izlemeyi kapat** düğmesiyle kalan masaüstü kaydını kaldır; yama dosyası silinmiş olsa da kullanılabilir. Ardından **Web erişimini kapat** düğmesine bas ve kapandığını doğrula. Bu işlem web yardımcısını durdurur ve önceki Windows proxy/PAC ayarlarını geri yükler.
-4. Discord Unbound penceresini kapat; ZIP'ten çıkardığın uygulama klasörünü ve oluşturduğun kısayolları sil.
+3. **Başlangıç kaydını kapat** düğmesiyle kalan masaüstü kaydını kaldır; yama dosyası silinmiş olsa da kullanılabilir. Ardından **Web erişimini kapat** düğmesine bas ve kapandığını doğrula. Bu işlem web yardımcısını durdurur ve önceki Windows proxy/PAC ayarlarını geri yükler.
+4. Discord Unbound penceresini kapat. İndirdiğin EXE'yi ve oluşturduğun kısayolları sil.
 5. Gözlemci durduktan ve önceki proxy ayarı geri geldikten sonra `Win + R` ile `%LOCALAPPDATA%\DiscordUnbound` klasörünü açıp kalıcı başlatıcı kopyaları dahil kalan dosyaları silebilirsin.
 
 **Önce geri yükle, sonra sil:** orijinale dönüş veya web erişimini kapatma başarısız olursa uygulamayı, yedekleri ve durum kayıtlarını silmeden önce hatayı çöz. Özellikle `web-state.json` önceki proxy ayarlarını içerir; ayarlar geri yüklenmeden silinmemelidir. Bu işlemler Discord hesabını veya orijinal Discord uygulamasını kaldırmaz.
@@ -111,7 +108,7 @@ Modül resmi manifesti sertifikası doğrulanmış HTTPS ile alır. Manifestteki
 
 Gözlemci yaklaşık bir saniyede bir yalnızca kayıtlı kanalları kontrol eder. Arşiv iki kontrolde değişmeden kalmalı ve hiçbir Discord işlemi tarafından kullanılmamalıdır. Kayıt etkin olduğu sürece Discord kapansa da gözlemci çalışır. Windows oturum açılışında `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` altındaki `DiscordUnbound` değeriyle geri başlar.
 
-**Yamala ve aç** sürümleri sayısal sıralar, en yenisini tekrar keşfedip doğrular ve yamalar; ardından **doğrudan o sürümün çalıştırılabilir dosyasını** açar. Önceden seçilen sürüm yamalanmasına rağmen `Update.exe` başka bir sürümü açabiliyordu. İstemcinin kendi yerel güncelleme ve paket bütünlüğü kontrolleri çalışmaya devam eder.
+**Bağlan ve aç** sürümleri sayısal sıralar, en yenisini tekrar keşfedip doğrular ve yamalar; ardından **doğrudan o sürümün çalıştırılabilir dosyasını** açar. Önceden seçilen sürüm yamalanmasına rağmen `Update.exe` başka bir sürümü açabiliyordu. İstemcinin kendi yerel güncelleme ve paket bütünlüğü kontrolleri çalışmaya devam eder.
 
 **Her gelecek sürüme otomatik uyum garantisi yoktur.** Güncelleyici yeni sürümü gözlemciden önce açarsa dosyalara zorla yama uygulanmaz ve Discord zorla kapatılmaz. Discord'u tamamen kapatıp Unbound üzerinden aç: en yeni sürüm açılmadan önce hazırlanır. Bilinmeyen bütünlük/fuse yapıları, değiştirilmiş arşiv/yedekler ve desteklenmeyen güncelleyiciler reddedilir. Fiziksel yeniden başlatma ve gerçek yeni ana sürüm yükseltmesi ayrıca doğrulanmalıdır.
 
@@ -208,6 +205,8 @@ node tests/probe-live.cjs docs/live-result.json
 
 ```powershell
 .\DiscordUnbound.exe --list --report installations.json
+.\DiscordUnbound.exe --list-clients --report clients.json
+.\DiscordUnbound.exe --channel DiscordPTB --launch
 .\DiscordUnbound.exe --asar 'D:\Discord\app-1.0.9264\resources\app.asar' --patch --report patch-result.json
 .\DiscordUnbound.exe --version --report version.json
 .\DiscordUnbound.exe --web-start --report web-status.json
@@ -222,7 +221,7 @@ python -m pip install -r requirements-build.txt
 python scripts/build.py
 ```
 
-Derleme işlemi çalıştırılabilir dosyayı, dağıtım ZIP'ini ve SHA-256 özetlerini `dist/` dizinine üretir. Testler kurulu Discord'a dokunmadan sentetik arşivler ve yerel bağlantılar üzerinde çalışır.
+Derleme `dist/DiscordUnbound.exe` dosyasını üretir ve SHA-256 özetini yazdırır. Testler sentetik arşivler ve yerel bağlantılar üzerinde çalışır.
 
 ## Geliştirici ve lisans
 

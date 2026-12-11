@@ -1,4 +1,4 @@
-"""Loopback-only Discord transport for ordinary system-proxy-aware browsers."""
+"""Loopback-only Discord transport for browsers and native Discord."""
 from __future__ import annotations
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -155,7 +155,7 @@ def previous_script(previous):
 
 
 class LocalProxy:
-    def __init__(self, token, stop_event, resolver=None, connector=None):
+    def __init__(self, token, stop_event, resolver=None, connector=None, *, direct_https=False):
         if not re.fullmatch(r'[a-f0-9]{48}', token): raise ValueError('Geçersiz oturum anahtarı.')
         self.token, self.stop_event = token, stop_event
         self.resolver = resolver or Resolver()
@@ -197,23 +197,29 @@ class LocalProxy:
                 else: self.answer(405)
             def do_CONNECT(self):
                 match = re.fullmatch(r'([a-zA-Z0-9.-]+):([1-9][0-9]{0,4})', self.path)
-                if not match or not allowed_target(match[1], int(match[2])): return self.answer(403)
+                if not match: return self.answer(403)
+                host, port = match[1].lower(), int(match[2])
+                use_discord_transport = allowed_target(host, port)
+                direct = direct_https and port == 443 and '.' in host and not allowed_host(host)
+                if not use_discord_transport and not direct: return self.answer(403)
                 if not owner.slots.acquire(blocking=False): return self.answer(503)
                 upstream = None; established = False
                 try:
-                    addresses = owner.resolver(match[1].lower())
+                    addresses = owner.resolver(host) if use_discord_transport else owner.resolver.system(host)
                     for address in addresses[:3]:
                         if not public_ipv4(address): raise OSError('Genel hedef gerekli.')
-                        try: upstream = owner.connector(address, int(match[2])); break
+                        try: upstream = owner.connector(address, port); break
                         except OSError: continue
                     if upstream is None: raise OSError('Hedef bağlantısı kurulamadı.')
                     upstream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                     self.send_response(200, 'Connection Established'); self.end_headers(); self.wfile.flush(); established = True
-                    header = read_exact(self.rfile, 5)
-                    length = int.from_bytes(header[3:5], 'big')
-                    if not 4 <= length <= 18432: raise OSError('TLS kayıt sınırı.')
-                    hello = header + read_exact(self.rfile, length)
-                    upstream.sendall(split_first_record(hello)); owner.increment('connections')
+                    if use_discord_transport:
+                        header = read_exact(self.rfile, 5)
+                        length = int.from_bytes(header[3:5], 'big')
+                        if not 4 <= length <= 18432: raise OSError('TLS kayıt sınırı.')
+                        hello = header + read_exact(self.rfile, length)
+                        upstream.sendall(split_first_record(hello))
+                    owner.increment('connections')
                     self.connection.settimeout(15); upstream.settimeout(15)
                     while not owner.stop_event.is_set():
                         ready, _, _ = select.select([self.connection, upstream], [], [], 1)

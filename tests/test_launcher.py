@@ -8,9 +8,32 @@ from unittest.mock import patch
 SRC = Path(__file__).resolve().parents[1] / 'src'
 sys.path.insert(0, str(SRC))
 import app
+import persistence
 
 
 class LauncherTests(unittest.TestCase):
+    def test_native_selection_leaves_electron_archive_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            root = state / 'DiscordPTB'
+            native = root / 'phoenix-2.0.101304'
+            native.mkdir(parents=True)
+            (native / 'DiscordPTB.exe').write_bytes(b'MZ')
+            (native / 'discord-packaging.json').write_text('{}', encoding='utf-8')
+            (root / 'launcher_settings.toml').write_text('distribution = "phoenix"', encoding='utf-8')
+            old_archive = root / 'app-1.0.1238/resources/app.asar'
+            old_archive.parent.mkdir(parents=True)
+            old_archive.write_bytes(b'original electron archive')
+            runner = [str(state / 'launcher/DiscordUnbound.exe')]
+            with (patch.object(app, 'STATE', state),
+                  patch.object(app, 'discord_processes', return_value=[]),
+                  patch.object(persistence, 'durable_runner', return_value=runner),
+                  patch.object(persistence, 'enable'),
+                  patch('phoenix.start', return_value={'kind': 'phoenix', 'status': 'started'}) as spawn):
+                self.assertEqual(app.launch_client(root)['kind'], 'phoenix')
+                spawn.assert_called_once_with(root.resolve(), runner)
+            self.assertEqual(old_archive.read_bytes(), b'original electron archive')
+
     def test_open_installation_is_never_patched(self):
         with tempfile.TemporaryDirectory() as tmp:
             asar = Path(tmp) / 'app-1.2.3/resources/app.asar'
